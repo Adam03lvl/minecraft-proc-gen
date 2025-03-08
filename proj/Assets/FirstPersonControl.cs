@@ -3,7 +3,7 @@ using UnityEngine;
 public class FirstPersonControl : MonoBehaviour
 {
 
-  public float frowardSpeed = 0.05f;
+  public float frowardSpeed = 10f;
   // Start is called once before the first execution of Update after the MonoBehaviour is created
   void Start()
   {
@@ -13,6 +13,9 @@ public class FirstPersonControl : MonoBehaviour
   // Update is called once per frame
   void Update()
   {
-    transform.transform.Translate(new Vector3(0, 0, frowardSpeed * Time.deltaTime));
+    if (Input.GetKey(KeyCode.W))
+    {
+      transform.transform.Translate(new Vector3(0, 0, frowardSpeed * Time.deltaTime));
+    }
   }
 }
