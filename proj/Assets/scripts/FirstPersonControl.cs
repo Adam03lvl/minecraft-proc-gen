@@ -6,11 +6,13 @@ public class FirstPersonControl : MonoBehaviour
   public float moveSpeed = 10f;
   public float yawSpeed = 1f;
   public float pitchSpeed = .5f;
-  public Transform cameraTransform;
+  public Camera fpCamera;
 
   void Start()
   {
-
+    Cursor.lockState = CursorLockMode.Locked;
+    Cursor.visible = false;
+    fpCamera = Camera.main;
   }
 
   void Update()
@@ -30,15 +32,15 @@ public class FirstPersonControl : MonoBehaviour
 
     float yaw = Input.GetAxis("Mouse X") * yawSpeed;
     float pitch = -Input.GetAxis("Mouse Y") * pitchSpeed;
+    float camPitch = fpCamera.transform.localEulerAngles.x;
 
     transform.Rotate(0, yaw, 0);
 
-    float camPitch = cameraTransform.localEulerAngles.x;
-    float newPitch = camPitch + pitch;
-
+    float newPitch = pitch + camPitch;
     if (newPitch > 180) newPitch -= 360;
-    newPitch = Mathf.Clamp(newPitch, -85f, 85f);
+    newPitch = Mathf.Clamp(newPitch, -90f, 90f);
 
-    cameraTransform.localEulerAngles = new Vector3(newPitch, 0, 0);
+    Quaternion pitchQuaternion = Quaternion.Euler(newPitch, 0f, 0f);
+    fpCamera.transform.localRotation = pitchQuaternion;
   }
 }
