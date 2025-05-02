@@ -40,6 +40,8 @@ public class PlayerControl : MonoBehaviour
     float vInput = Input.GetAxisRaw("Vertical");
     Vector3 direction = new(hInput, 0, vInput);
 
+    float flyInput = Input.GetAxisRaw("Jump");
+
     Vector3 movVector = Vector3.zero;
 
     if (!isFirstPerson)
@@ -52,6 +54,8 @@ public class PlayerControl : MonoBehaviour
       handleFirstPersonLook(yaw, pitch);
       movVector = transform.TransformDirection(direction.normalized) * moveSpeed * Time.deltaTime;
     }
+
+    movVector.y += flyInput * moveSpeed * Time.deltaTime;
 
     transform.Translate(movVector, Space.World);
   }
