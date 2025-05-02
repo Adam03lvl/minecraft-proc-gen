@@ -1,55 +1,78 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
+using Unity.VisualScripting;
 using UnityEngine;
 
 enum BlockType{
   empty, 
   bedrock,
   stone,
+  grass,
   dirt,
+  snow,
   water
 }
 
-[RequireComponent(typeof(MeshFilter))]
 public class Chunk : MonoBehaviour
 {
   public const int CHUNK_WIDTH = 32;
-  public const int CHUNK_HEIGHT = 128;
+  public const int CHUNK_HEIGHT = 256;
   public const int CHUNK_DEPTH = 32;
 
   public Material bedrockMaterial;
   public Material stoneMaterial;
-  public Material dirtMaterial;
+  public Material grassMaterial;
   public Material waterMaterial;
 
-  int2 chunkCoordinates;
+  public int2 chunkCoordinates;
   BlockType[][][] blocks;
 
+  GameObject bedrock;
   Mesh bedrockMesh;
   MeshRenderer bedrockMR;
   List<Vector3> bedrockVertices;
   List<int> bedrockTriangles;
   List<Vector2> bedrockUVs;
 
+  GameObject stone;
   Mesh stoneMesh;
   MeshRenderer stoneMR;
   List<Vector3> stoneVertices;
   List<int> stoneTriangles;
   List<Vector2> stoneUVs;
 
+  GameObject grass;
+  Mesh grassMesh;
+  MeshRenderer grassMR;
+  List<Vector3> grassVertices;
+  List<int> grassTriangles;
+  List<Vector2> grassUVs;
+
   private void Awake()
   {
-    bedrockMesh = GameObject.Find("Bedrock").GetComponent<MeshFilter>().mesh;
-    bedrockMR = GameObject.Find("Bedrock").GetComponent<MeshRenderer>();
+    bedrock = new GameObject("Bedrock");
+    bedrock.transform.parent = transform;
+    bedrockMesh = bedrock.AddComponent<MeshFilter>().mesh;
+    bedrockMR = bedrock.AddComponent<MeshRenderer>();
     bedrockVertices = new List<Vector3>();
     bedrockTriangles = new List<int>();
     bedrockUVs = new List<Vector2>();
 
-    stoneMesh = GameObject.Find("Stone").GetComponent<MeshFilter>().mesh;
-    stoneMR = GameObject.Find("Stone").GetComponent<MeshRenderer>();
+    stone = new GameObject("Stone");
+    stone.transform.parent = transform;
+    stoneMesh = stone.AddComponent<MeshFilter>().mesh;
+    stoneMR = stone.AddComponent<MeshRenderer>();
     stoneVertices = new List<Vector3>();
     stoneTriangles = new List<int>();
     stoneUVs = new List<Vector2>();
+
+    grass = new GameObject("Grass");
+    grass.transform.parent = transform;
+    grassMesh = grass.AddComponent<MeshFilter>().mesh;
+    grassMR = grass.AddComponent<MeshRenderer>();
+    grassVertices = new List<Vector3>();
+    grassTriangles = new List<int>();
+    grassUVs = new List<Vector2>();
   }
 
   private void Start()
@@ -62,52 +85,111 @@ public class Chunk : MonoBehaviour
       Debug.Log("stone material not assigned");
     }
 
-    initializeBlocks();
+    if (grassMaterial == null) {
+      Debug.Log("grass material not assigned");
+    }
+
+    transform.position = new(
+      chunkCoordinates.x * CHUNK_WIDTH,
+      0,
+      chunkCoordinates.y * CHUNK_DEPTH
+    );
+
     generateChunk();
+    renderChunk();
     CreateMesh(bedrockMesh, bedrockVertices, bedrockTriangles, bedrockUVs);
     CreateMesh(stoneMesh, stoneVertices, stoneTriangles, stoneUVs);
+    CreateMesh(grassMesh, grassVertices, grassTriangles, grassUVs);
 
     bedrockMR.material = bedrockMaterial;
     stoneMR.material = stoneMaterial;
+    grassMR.material = grassMaterial;
   }
 
-  void initializeBlocks()
+  void generateChunk()
   {
     blocks = new BlockType[CHUNK_WIDTH][][];
 
     for (int x = 0; x < CHUNK_WIDTH; x++)
     {
-      blocks[x] = new BlockType[CHUNK_HEIGHT][]; 
+      blocks[x] = new BlockType[CHUNK_HEIGHT][];
       for (int y = 0; y < CHUNK_HEIGHT; y++)
       {
         blocks[x][y] = new BlockType[CHUNK_DEPTH];
         for (int z = 0; z < CHUNK_DEPTH; z++)
         {
-          if (y < UnityEngine.Random.Range(1,5)) 
+          if (y < UnityEngine.Random.Range(1, 10))
             blocks[x][y][z] = BlockType.bedrock;
-          else 
+          else
             blocks[x][y][z] = getBlock(x, y, z);
         }
       }
     }
   }
+
   BlockType getBlock(int x, int y, int z)
   {
-    int baseSurface = 32;
-    float scale1 = .03f;
-    float scale2 = .06f;
-    float scale3 = .12f;
-    float amplitude1 = 24f;
-    float amplitude2 = 12f;
-    float amplitude3 = 6f;
+    // convert to world coordinates
+    float worldX = x + chunkCoordinates.x * CHUNK_WIDTH;
+    float worldZ = z + chunkCoordinates.y * CHUNK_DEPTH;
 
-    float surfaceY = Mathf.PerlinNoise(x * scale1, z * scale1) * amplitude1;
-    surfaceY += Mathf.PerlinNoise(x * scale2, z * scale2) * amplitude2;
-    surfaceY += Mathf.PerlinNoise(x * scale3, z * scale3) * amplitude3;
-    return (y < surfaceY + baseSurface) ? BlockType.stone : BlockType.empty; 
+    // different Noises
+    float scale = 0.005f;
+    float continentalnessNoise = Mathf.PerlinNoise(worldX * scale, worldZ * scale);
+    float erosionNoise = Mathf.PerlinNoise(worldX * scale + 500f, worldZ * scale + 500f);
+    float rockyNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
+
+    // Splines for Coninentalness
+    float continentalHeight;
+    if (continentalnessNoise < .3f)
+      continentalHeight = 45f + continentalnessNoise * 50f; // (45-60)
+    else if (continentalnessNoise < .5f)
+      continentalHeight = 60f; // flat planes (60)
+    else if (continentalnessNoise < .7f)
+      continentalHeight = 60f + (continentalnessNoise - .5f) * 300f; // (60-120)
+    else if (continentalnessNoise < .8f)
+      continentalHeight = 120f; // high flat planes(120)
+    else
+      continentalHeight = 120f + (continentalnessNoise - .8f) * 400f; // (120 - 200)
+
+    // adding erosion factor
+    float erosionFactor = Mathf.Lerp(1.2f, 0.6f, erosionNoise);
+
+    // 
+    float detailScale = 0.03f;
+    float microDetailScale = 0.1f;
+
+    float mediumDetails = Mathf.PerlinNoise(worldX * detailScale, worldZ * detailScale) * 15f;
+    float smallDetails = Mathf.PerlinNoise(worldX * microDetailScale, worldZ * microDetailScale) * 5f;
+
+    // final terrain height
+    float terrainHeight = continentalHeight * erosionFactor + mediumDetails + smallDetails * 0.5f;
+
+    float seaLevel = 50f;
+    float mountainLevel = 140f;
+
+    // Calculate block type based on height and other factors
+    if (y <= terrainHeight - 3)
+    {
+      return BlockType.stone;
+    }
+    else if (y <= terrainHeight)
+    {
+      // rocky areas
+      if (rockyNoise >= .5f || y > mountainLevel)
+        return BlockType.stone;
+
+      return BlockType.grass;
+    }
+    else if (y <= seaLevel)
+    {
+      return BlockType.water;
+    }
+
+    return BlockType.empty;
   }
 
-  void generateChunk()
+  void renderChunk()
   {
     for (int x = 0; x < CHUNK_WIDTH; x++)
     {
@@ -122,6 +204,9 @@ public class Chunk : MonoBehaviour
               break;
             case BlockType.stone:
               createBlock(x, y, z, stoneVertices, stoneTriangles, stoneUVs);
+              break;
+            case BlockType.grass:
+              createBlock(x, y, z, grassVertices, grassTriangles, grassUVs);
               break;
             default: 
               break;
