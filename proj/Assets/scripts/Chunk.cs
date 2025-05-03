@@ -25,7 +25,7 @@ public class Chunk : MonoBehaviour
   public Material snowMaterial;
   public Material waterMaterial;
 
-  public int2 chunkCoordinates;
+  private int2 chunkCoordinates;
   BlockType[][][] blocks;
 
   GameObject bedrock;
@@ -127,6 +127,11 @@ public class Chunk : MonoBehaviour
     if (snowMaterial == null) {
       Debug.Log("snow material not assigned");
     }
+  }
+
+  public void GenerateChunk(int2 coordinates)
+  {
+    chunkCoordinates = coordinates;
 
     transform.position = new(
       chunkCoordinates.x * CHUNK_WIDTH,
@@ -134,23 +139,6 @@ public class Chunk : MonoBehaviour
       chunkCoordinates.y * CHUNK_DEPTH
     );
 
-    generateChunk();
-    renderChunk();
-    CreateMesh(bedrockMesh, bedrockVertices, bedrockTriangles, bedrockUVs);
-    CreateMesh(stoneMesh, stoneVertices, stoneTriangles, stoneUVs);
-    CreateMesh(grassMesh, grassVertices, grassTriangles, grassUVs);
-    CreateMesh(dirtMesh, dirtVertices, dirtTriangles, dirtUVs);
-    CreateMesh(snowMesh, snowVertices, snowTriangles, snowUVs);
-
-    bedrockMR.material = bedrockMaterial;
-    stoneMR.material = stoneMaterial;
-    grassMR.material = grassMaterial;
-    dirtMR.material = dirtMaterial;
-    snowMR.material = snowMaterial;
-  }
-
-  void generateChunk()
-  {
     blocks = new BlockType[CHUNK_WIDTH][][];
 
     for (int x = 0; x < CHUNK_WIDTH; x++)
@@ -168,6 +156,19 @@ public class Chunk : MonoBehaviour
         }
       }
     }
+
+    renderChunk();
+    CreateMesh(bedrockMesh, bedrockVertices, bedrockTriangles, bedrockUVs);
+    CreateMesh(stoneMesh, stoneVertices, stoneTriangles, stoneUVs);
+    CreateMesh(grassMesh, grassVertices, grassTriangles, grassUVs);
+    CreateMesh(dirtMesh, dirtVertices, dirtTriangles, dirtUVs);
+    CreateMesh(snowMesh, snowVertices, snowTriangles, snowUVs);
+
+    bedrockMR.material = bedrockMaterial;
+    stoneMR.material = stoneMaterial;
+    grassMR.material = grassMaterial;
+    dirtMR.material = dirtMaterial;
+    snowMR.material = snowMaterial;
   }
 
   BlockType getBlock(int x, int y, int z)
@@ -181,13 +182,13 @@ public class Chunk : MonoBehaviour
     float continentalnessNoise = Mathf.PerlinNoise(worldX * scale, worldZ * scale);
     float erosionNoise = Mathf.PerlinNoise(worldX * scale + 500f, worldZ * scale + 500f);
     float rockyNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
-    float moistureNoise = Mathf.PerlinNoise(worldX * scale + 100, worldZ * scale + 100);
-    float tempNoise = Mathf.PerlinNoise(worldX * scale + 500, worldZ * scale + 100);
+    float moistureNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
+    float tempNoise = Mathf.PerlinNoise(worldX * scale + 500, worldZ * scale + 500);
 
     // Splines for Coninentalness
     float continentalHeight;
     if (continentalnessNoise < .2f)
-      continentalHeight = 40f + continentalnessNoise * 50f; // lake bottoms(40 - 50)
+      continentalHeight = 30f + continentalnessNoise * 100f; // (30 - 50)
     else if (continentalnessNoise < .5f)
       continentalHeight = 50f + (continentalnessNoise - .2f) * 33.3f; // (50-60)
     else if (continentalnessNoise < .7f)
@@ -197,8 +198,9 @@ public class Chunk : MonoBehaviour
     else
       continentalHeight = 120f + (continentalnessNoise - .8f) * 400f; // (120 - 200)
 
-    // adding erosion factor
-    float erosionFactor = Mathf.Lerp(1.2f, 0.6f, erosionNoise);
+    // erosion factor reduces terrain height when
+    // erosion noise is high, keep same height if 0
+    float erosionFactor = Mathf.Lerp(1f, 0.6f, erosionNoise);
 
     // 
     float detailScale = 0.03f;
@@ -210,38 +212,65 @@ public class Chunk : MonoBehaviour
     // final terrain height
     float terrainHeight = continentalHeight * erosionFactor + mediumDetails + smallDetails * 0.5f;
 
-    float seaLevel = 45f;
+    float seaLevel = 50f;
+    float snowLevel = 100f;
     float mountainLevel = 120f;
-    float snowLevel = 130f;
 
     // Calculate block type based on height and other factors
     if (y <= terrainHeight - 4)
     {
       return BlockType.stone;
     }
-    if (y <= terrainHeight - 2 && moistureNoise >= .7f)
-    {
-      return BlockType.dirt;
-    }
     else if (y <= terrainHeight)
     {
-      // snow areas
-      if (tempNoise <= .1f || y > snowLevel)
-        return BlockType.snow;
+      // If statements placed by priority for each height category 
 
+      // Mountains: 120+
       if (y > mountainLevel)
       {
-        if (moistureNoise >= .7f)
+        if (rockyNoise >= .6f)
+          return BlockType.stone;
+
+        if (tempNoise <= .2f)
+          return BlockType.snow;
+
+        if (moistureNoise >= .8f)
           return BlockType.dirt;
 
-        return BlockType.stone;
+        return BlockType.grass;
       }
 
-      // dirt areas
-      if (moistureNoise >= .7f || y < seaLevel)
-        return BlockType.dirt;
+      // Snow Heights: 100 - 120
+      if (y > snowLevel)
+      {
+        if (tempNoise <= .3f)
+          return BlockType.snow;
 
-      return BlockType.grass;
+        if (rockyNoise >= .8f)
+          return BlockType.stone;
+
+        if (moistureNoise >= .8f)
+          return BlockType.dirt;
+
+        return BlockType.grass;
+      }
+
+      // Under Water: 50- 
+      if (y < seaLevel)
+      {
+        if (rockyNoise >= .6f)
+          return BlockType.stone;
+
+        return BlockType.dirt;
+      }
+
+      // Rest of surface 50 - 100
+      if (rockyNoise >= .7f)
+        return BlockType.stone;
+      if (moistureNoise >= .7f)
+        return BlockType.dirt;
+      else
+        return BlockType.grass;
     }
 
     return BlockType.empty;
