@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
-using Unity.VisualScripting;
 using UnityEngine;
 
 enum BlockType{
@@ -22,6 +21,8 @@ public class Chunk : MonoBehaviour
   public Material bedrockMaterial;
   public Material stoneMaterial;
   public Material grassMaterial;
+  public Material dirtMaterial;
+  public Material snowMaterial;
   public Material waterMaterial;
 
   public int2 chunkCoordinates;
@@ -48,6 +49,20 @@ public class Chunk : MonoBehaviour
   List<int> grassTriangles;
   List<Vector2> grassUVs;
 
+  GameObject dirt;
+  Mesh dirtMesh;
+  MeshRenderer dirtMR;
+  List<Vector3> dirtVertices;
+  List<int> dirtTriangles;
+  List<Vector2> dirtUVs;
+
+  GameObject snow;
+  Mesh snowMesh;
+  MeshRenderer snowMR;
+  List<Vector3> snowVertices;
+  List<int> snowTriangles;
+  List<Vector2> snowUVs;
+
   private void Awake()
   {
     bedrock = new GameObject("Bedrock");
@@ -73,6 +88,22 @@ public class Chunk : MonoBehaviour
     grassVertices = new List<Vector3>();
     grassTriangles = new List<int>();
     grassUVs = new List<Vector2>();
+
+    dirt = new GameObject("Dirt");
+    dirt.transform.parent = transform;
+    dirtMesh = dirt.AddComponent<MeshFilter>().mesh;
+    dirtMR = dirt.AddComponent<MeshRenderer>();
+    dirtVertices = new List<Vector3>();
+    dirtTriangles = new List<int>();
+    dirtUVs = new List<Vector2>();
+
+    snow = new GameObject("Snow");
+    snow.transform.parent = transform;
+    snowMesh = snow.AddComponent<MeshFilter>().mesh;
+    snowMR = snow.AddComponent<MeshRenderer>();
+    snowVertices = new List<Vector3>();
+    snowTriangles = new List<int>();
+    snowUVs = new List<Vector2>();
   }
 
   private void Start()
@@ -89,6 +120,14 @@ public class Chunk : MonoBehaviour
       Debug.Log("grass material not assigned");
     }
 
+    if (dirtMaterial == null) {
+      Debug.Log("dirt material not assigned");
+    }
+
+    if (snowMaterial == null) {
+      Debug.Log("snow material not assigned");
+    }
+
     transform.position = new(
       chunkCoordinates.x * CHUNK_WIDTH,
       0,
@@ -100,10 +139,14 @@ public class Chunk : MonoBehaviour
     CreateMesh(bedrockMesh, bedrockVertices, bedrockTriangles, bedrockUVs);
     CreateMesh(stoneMesh, stoneVertices, stoneTriangles, stoneUVs);
     CreateMesh(grassMesh, grassVertices, grassTriangles, grassUVs);
+    CreateMesh(dirtMesh, dirtVertices, dirtTriangles, dirtUVs);
+    CreateMesh(snowMesh, snowVertices, snowTriangles, snowUVs);
 
     bedrockMR.material = bedrockMaterial;
     stoneMR.material = stoneMaterial;
     grassMR.material = grassMaterial;
+    dirtMR.material = dirtMaterial;
+    snowMR.material = snowMaterial;
   }
 
   void generateChunk()
@@ -138,13 +181,15 @@ public class Chunk : MonoBehaviour
     float continentalnessNoise = Mathf.PerlinNoise(worldX * scale, worldZ * scale);
     float erosionNoise = Mathf.PerlinNoise(worldX * scale + 500f, worldZ * scale + 500f);
     float rockyNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
+    float moistureNoise = Mathf.PerlinNoise(worldX * scale + 100, worldZ * scale + 100);
+    float tempNoise = Mathf.PerlinNoise(worldX * scale + 500, worldZ * scale + 100);
 
     // Splines for Coninentalness
     float continentalHeight;
-    if (continentalnessNoise < .3f)
-      continentalHeight = 45f + continentalnessNoise * 50f; // (45-60)
+    if (continentalnessNoise < .2f)
+      continentalHeight = 40f + continentalnessNoise * 50f; // lake bottoms(40 - 50)
     else if (continentalnessNoise < .5f)
-      continentalHeight = 60f; // flat planes (60)
+      continentalHeight = 50f + (continentalnessNoise - .2f) * 33.3f; // (50-60)
     else if (continentalnessNoise < .7f)
       continentalHeight = 60f + (continentalnessNoise - .5f) * 300f; // (60-120)
     else if (continentalnessNoise < .8f)
@@ -165,25 +210,38 @@ public class Chunk : MonoBehaviour
     // final terrain height
     float terrainHeight = continentalHeight * erosionFactor + mediumDetails + smallDetails * 0.5f;
 
-    float seaLevel = 50f;
-    float mountainLevel = 140f;
+    float seaLevel = 45f;
+    float mountainLevel = 120f;
+    float snowLevel = 130f;
 
     // Calculate block type based on height and other factors
-    if (y <= terrainHeight - 3)
+    if (y <= terrainHeight - 4)
     {
       return BlockType.stone;
     }
+    if (y <= terrainHeight - 2 && moistureNoise >= .7f)
+    {
+      return BlockType.dirt;
+    }
     else if (y <= terrainHeight)
     {
-      // rocky areas
-      if (rockyNoise >= .5f || y > mountainLevel)
+      // snow areas
+      if (tempNoise <= .1f || y > snowLevel)
+        return BlockType.snow;
+
+      if (y > mountainLevel)
+      {
+        if (moistureNoise >= .7f)
+          return BlockType.dirt;
+
         return BlockType.stone;
+      }
+
+      // dirt areas
+      if (moistureNoise >= .7f || y < seaLevel)
+        return BlockType.dirt;
 
       return BlockType.grass;
-    }
-    else if (y <= seaLevel)
-    {
-      return BlockType.water;
     }
 
     return BlockType.empty;
@@ -207,6 +265,12 @@ public class Chunk : MonoBehaviour
               break;
             case BlockType.grass:
               createBlock(x, y, z, grassVertices, grassTriangles, grassUVs);
+              break;
+            case BlockType.dirt:
+              createBlock(x, y, z, dirtVertices, dirtTriangles, dirtUVs);
+              break;
+            case BlockType.snow:
+              createBlock(x, y, z, snowVertices, snowTriangles, snowUVs);
               break;
             default: 
               break;
