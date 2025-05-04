@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 
-public class ChunkManager : MonoBehaviour
+public class WorldBuilder : MonoBehaviour
 {
   public GameObject chunkPrefab;
   public GameObject playerPrefab;
