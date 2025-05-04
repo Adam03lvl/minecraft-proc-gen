@@ -300,7 +300,7 @@ GameObject:
   - component: {fileID: 1788068800}
   - component: {fileID: 1788068799}
   m_Layer: 0
-  m_Name: ChunkManager
+  m_Name: WorldBuilder
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -319,10 +319,18 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   chunkPrefab: {fileID: 3956766250430175192, guid: 54444ca845a407f409653b0ebc501e2f, type: 3}
+  playerPrefab: {fileID: 153315945350047872, guid: fc9b2cf6ceea87043a5e02b8a76106a6, type: 3}
   renderDistance: 5
-  range:
+  chunkCoordRange:
     x: -1000
     y: 1000
+  maxLoadedChunks: 100
+  priorityUpdateInterval: 0.2
+  viewAngleWeight: 100
+  playerTransform: {fileID: 0}
+  camTransform: {fileID: 0}
+  minPriorityThreshold: 3
+  visibiltyThreshold: 0.4
 --- !u!4 &1788068800
 Transform:
   m_ObjectHideFlags: 0

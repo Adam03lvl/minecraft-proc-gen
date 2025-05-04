@@ -2,21 +2,25 @@ using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
 
-enum BlockType{
-  empty, 
-  bedrock,
-  stone,
-  grass,
-  dirt,
-  snow,
-  water
+public enum BlockType
+{
+  Empty,
+  Bedrock,
+  Stone,
+  Grass,
+  Dirt,
+  Snow,
+  Water
 }
 
 public class Chunk : MonoBehaviour
 {
-  public const int CHUNK_WIDTH = 32;
-  public const int CHUNK_HEIGHT = 256;
-  public const int CHUNK_DEPTH = 32;
+  public static readonly int CHUNK_WIDTH = 32;
+  public static readonly int CHUNK_HEIGHT = 128;
+  public static readonly int CHUNK_DEPTH = 32;
+  public static readonly float SEA_LEVEL = 30f;
+  public static readonly float SNOW_LEVEL = 100f;
+  public static readonly float MOUNTAIN_LEVEL = 110f;
 
   public Material bedrockMaterial;
   public Material stoneMaterial;
@@ -26,396 +30,421 @@ public class Chunk : MonoBehaviour
   public Material waterMaterial;
 
   private int2 chunkCoordinates;
-  BlockType[][][] blocks;
 
-  GameObject bedrock;
-  Mesh bedrockMesh;
-  MeshRenderer bedrockMR;
-  List<Vector3> bedrockVertices;
-  List<int> bedrockTriangles;
-  List<Vector2> bedrockUVs;
+  private BlockType[] blocks;
 
-  GameObject stone;
-  Mesh stoneMesh;
-  MeshRenderer stoneMR;
-  List<Vector3> stoneVertices;
-  List<int> stoneTriangles;
-  List<Vector2> stoneUVs;
+  private Dictionary<BlockType, MeshData> meshDataByType = new Dictionary<BlockType, MeshData>();
+  private Dictionary<BlockType, GameObject> blockObjects = new Dictionary<BlockType, GameObject>();
 
-  GameObject grass;
-  Mesh grassMesh;
-  MeshRenderer grassMR;
-  List<Vector3> grassVertices;
-  List<int> grassTriangles;
-  List<Vector2> grassUVs;
-
-  GameObject dirt;
-  Mesh dirtMesh;
-  MeshRenderer dirtMR;
-  List<Vector3> dirtVertices;
-  List<int> dirtTriangles;
-  List<Vector2> dirtUVs;
-
-  GameObject snow;
-  Mesh snowMesh;
-  MeshRenderer snowMR;
-  List<Vector3> snowVertices;
-  List<int> snowTriangles;
-  List<Vector2> snowUVs;
+  private class MeshData
+  {
+    // allocated sizes are from maximum possible amounts
+    public List<Vector3> Vertices = new List<Vector3>(16384);
+    public List<int> Triangles = new List<int>(24576);
+    public List<Vector2> UVs = new List<Vector2>(16384);
+    public Mesh Mesh;
+    public MeshRenderer Renderer;
+  }
 
   private void Awake()
   {
-    bedrock = new GameObject("Bedrock");
-    bedrock.transform.parent = transform;
-    bedrockMesh = bedrock.AddComponent<MeshFilter>().mesh;
-    bedrockMR = bedrock.AddComponent<MeshRenderer>();
-    bedrockVertices = new List<Vector3>();
-    bedrockTriangles = new List<int>();
-    bedrockUVs = new List<Vector2>();
+    blocks = new BlockType[CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_DEPTH];
 
-    stone = new GameObject("Stone");
-    stone.transform.parent = transform;
-    stoneMesh = stone.AddComponent<MeshFilter>().mesh;
-    stoneMR = stone.AddComponent<MeshRenderer>();
-    stoneVertices = new List<Vector3>();
-    stoneTriangles = new List<int>();
-    stoneUVs = new List<Vector2>();
+    InitializeMeshData(BlockType.Bedrock, "Bedrock");
+    InitializeMeshData(BlockType.Stone, "Stone");
+    InitializeMeshData(BlockType.Grass, "Grass");
+    InitializeMeshData(BlockType.Dirt, "Dirt");
+    InitializeMeshData(BlockType.Snow, "Snow");
+  }
 
-    grass = new GameObject("Grass");
-    grass.transform.parent = transform;
-    grassMesh = grass.AddComponent<MeshFilter>().mesh;
-    grassMR = grass.AddComponent<MeshRenderer>();
-    grassVertices = new List<Vector3>();
-    grassTriangles = new List<int>();
-    grassUVs = new List<Vector2>();
+  private void InitializeMeshData(BlockType blockType, string name)
+  {
+    GameObject blockObject = new GameObject(name);
+    blockObject.transform.parent = transform;
 
-    dirt = new GameObject("Dirt");
-    dirt.transform.parent = transform;
-    dirtMesh = dirt.AddComponent<MeshFilter>().mesh;
-    dirtMR = dirt.AddComponent<MeshRenderer>();
-    dirtVertices = new List<Vector3>();
-    dirtTriangles = new List<int>();
-    dirtUVs = new List<Vector2>();
+    MeshData meshData = new MeshData
+    {
+      Mesh = blockObject.AddComponent<MeshFilter>().mesh,
+      Renderer = blockObject.AddComponent<MeshRenderer>()
+    };
 
-    snow = new GameObject("Snow");
-    snow.transform.parent = transform;
-    snowMesh = snow.AddComponent<MeshFilter>().mesh;
-    snowMR = snow.AddComponent<MeshRenderer>();
-    snowVertices = new List<Vector3>();
-    snowTriangles = new List<int>();
-    snowUVs = new List<Vector2>();
+    meshDataByType[blockType] = meshData;
+    blockObjects[blockType] = blockObject;
   }
 
   private void Start()
   {
-    if (bedrockMaterial == null) {
-      Debug.Log("bedrock material not assigned");
-    }
-
-    if (stoneMaterial == null) {
-      Debug.Log("stone material not assigned");
-    }
-
-    if (grassMaterial == null) {
-      Debug.Log("grass material not assigned");
-    }
-
-    if (dirtMaterial == null) {
-      Debug.Log("dirt material not assigned");
-    }
-
-    if (snowMaterial == null) {
-      Debug.Log("snow material not assigned");
-    }
+    if (bedrockMaterial == null) Debug.LogWarning("Bedrock material not assigned");
+    if (stoneMaterial == null) Debug.LogWarning("Stone material not assigned");
+    if (grassMaterial == null) Debug.LogWarning("Grass material not assigned");
+    if (dirtMaterial == null) Debug.LogWarning("Dirt material not assigned");
+    if (snowMaterial == null) Debug.LogWarning("Snow material not assigned");
   }
 
   public void GenerateChunk(int2 coordinates)
   {
     chunkCoordinates = coordinates;
 
-    transform.position = new(
-      chunkCoordinates.x * CHUNK_WIDTH,
-      0,
-      chunkCoordinates.y * CHUNK_DEPTH
+    transform.position = new Vector3(
+        chunkCoordinates.x * CHUNK_WIDTH,
+        0,
+        chunkCoordinates.y * CHUNK_DEPTH
     );
 
-    blocks = new BlockType[CHUNK_WIDTH][][];
+    GenerateTerrainData();
+    BuildMeshes();
+    ApplyMaterials();
+  }
+
+  private void GenerateTerrainData()
+  {
+    // compute all noise values once
+    float[,] continentalnessNoise = GenerateNoiseMap(0.005f, 0, 0);
+    float[,] erosionNoise = GenerateNoiseMap(0.005f, 500f, 500f);
+    float[,] rockyNoise = GenerateNoiseMap(0.005f, 250f, 250f);
+    float[,] moistureNoise = GenerateNoiseMap(0.005f, 250f, 250f);
+    float[,] tempNoise = GenerateNoiseMap(0.005f, 500f, 500f);
+    float[,] mediumDetailsNoise = GenerateNoiseMap(0.03f, 0, 0);
+    float[,] smallDetailsNoise = GenerateNoiseMap(0.1f, 0, 0);
+
+    // Calculate terrain height for each column once
+    float[,] terrainHeight = new float[CHUNK_WIDTH, CHUNK_DEPTH];
 
     for (int x = 0; x < CHUNK_WIDTH; x++)
     {
-      blocks[x] = new BlockType[CHUNK_HEIGHT][];
+      for (int z = 0; z < CHUNK_DEPTH; z++)
+      {
+        // Calculate terrain height based on noise values
+        float continental = continentalnessNoise[x, z];
+        float continentalHeight;
+
+        // Splines for Continentalness
+        if (continental < 0.2f)
+          continentalHeight = 20f + continental * 100f; // (20 - 40)
+        else if (continental < 0.5f)
+          continentalHeight = 40f + (continental - 0.2f) * 70f; // (40-60)
+        else if (continental < 0.6f)
+          continentalHeight = 60f; // (60)
+        else if (continental < 0.7f)
+          continentalHeight = 60f + (continental - 0.6f) * 400f; // (60-100)
+        else if (continental < 0.8f)
+          continentalHeight = 100f; // high flat planes(120)
+        else
+          continentalHeight = 100f + (continental - 0.8f) * 100f; // (100 - 128)
+
+        // Erosion reduces terrain height
+        float erosionFactor = Mathf.Lerp(1f, 0.4f, erosionNoise[x, z]);
+
+        // Add detail noise layers
+        float mediumDetails = mediumDetailsNoise[x, z] * 15f;
+        float smallDetails = smallDetailsNoise[x, z] * 5f;
+
+        // wrap it all up
+        terrainHeight[x, z] = continentalHeight * erosionFactor + mediumDetails + smallDetails * 0.5f;
+      }
+    }
+
+    // Fill the blocks
+    for (int x = 0; x < CHUNK_WIDTH; x++)
+    {
+      for (int z = 0; z < CHUNK_DEPTH; z++)
+      {
+        float height = terrainHeight[x, z];
+
+        for (int y = 0; y < CHUNK_HEIGHT; y++)
+        {
+          int index = GetBlockIndex(x, y, z);
+
+          // Bedrock
+          if (y < UnityEngine.Random.Range(1, 10))
+          {
+            blocks[index] = BlockType.Bedrock;
+            continue;
+          }
+
+          // air
+          if (y > height)
+          {
+            blocks[index] = BlockType.Empty;
+            continue;
+          }
+
+          // aesop rock (underground)
+          if (y <= height - 4)
+          {
+            blocks[index] = BlockType.Stone;
+            continue;
+          }
+
+          // Mountains: 120+
+          if (y > MOUNTAIN_LEVEL)
+          {
+            if (rockyNoise[x, z] >= 0.6f)
+              blocks[index] = BlockType.Stone;
+            else if (tempNoise[x, z] <= 0.2f)
+              blocks[index] = BlockType.Snow;
+            else if (moistureNoise[x, z] >= 0.8f)
+              blocks[index] = BlockType.Dirt;
+            else
+              blocks[index] = BlockType.Grass;
+            continue;
+          }
+
+          // Snow Heights: 100 - 120
+          if (y > SNOW_LEVEL)
+          {
+            if (tempNoise[x, z] <= 0.3f)
+              blocks[index] = BlockType.Snow;
+            else if (rockyNoise[x, z] >= 0.8f)
+              blocks[index] = BlockType.Stone;
+            else if (moistureNoise[x, z] >= 0.8f)
+              blocks[index] = BlockType.Dirt;
+            else
+              blocks[index] = BlockType.Grass;
+            continue;
+          }
+
+          // Under Water: 50-
+          if (y < SEA_LEVEL)
+          {
+            if (rockyNoise[x, z] >= 0.6f)
+              blocks[index] = BlockType.Stone;
+            else
+              blocks[index] = BlockType.Dirt;
+            continue;
+          }
+
+          // Rest of surface: 50 - 100
+          if (rockyNoise[x, z] >= 0.7f)
+            blocks[index] = BlockType.Stone;
+          else if (moistureNoise[x, z] >= 0.7f)
+            blocks[index] = BlockType.Dirt;
+          else
+            blocks[index] = BlockType.Grass;
+        }
+      }
+    }
+  }
+
+  private float[,] GenerateNoiseMap(float scale, float offsetX, float offsetZ)
+  {
+    float[,] noiseMap = new float[CHUNK_WIDTH, CHUNK_DEPTH];
+
+    for (int x = 0; x < CHUNK_WIDTH; x++)
+    {
+      for (int z = 0; z < CHUNK_DEPTH; z++)
+      {
+        float worldX = x + chunkCoordinates.x * CHUNK_WIDTH;
+        float worldZ = z + chunkCoordinates.y * CHUNK_DEPTH;
+
+        noiseMap[x, z] = Mathf.PerlinNoise(
+            worldX * scale + offsetX,
+            worldZ * scale + offsetZ
+        );
+      }
+    }
+
+    return noiseMap;
+  }
+
+  private void BuildMeshes()
+  {
+    for (int x = 0; x < CHUNK_WIDTH; x++)
+    {
       for (int y = 0; y < CHUNK_HEIGHT; y++)
       {
-        blocks[x][y] = new BlockType[CHUNK_DEPTH];
         for (int z = 0; z < CHUNK_DEPTH; z++)
         {
-          if (y < UnityEngine.Random.Range(1, 10))
-            blocks[x][y][z] = BlockType.bedrock;
-          else
-            blocks[x][y][z] = getBlock(x, y, z);
+          BlockType blockType = GetBlock(x, y, z);
+
+          if (blockType == BlockType.Empty)
+            continue;
+
+          if (!IsBlockVisible(x, y, z))
+            continue;
+
+          AddBlockToMesh(x, y, z, blockType);
         }
       }
     }
 
-    renderChunk();
-    CreateMesh(bedrockMesh, bedrockVertices, bedrockTriangles, bedrockUVs);
-    CreateMesh(stoneMesh, stoneVertices, stoneTriangles, stoneUVs);
-    CreateMesh(grassMesh, grassVertices, grassTriangles, grassUVs);
-    CreateMesh(dirtMesh, dirtVertices, dirtTriangles, dirtUVs);
-    CreateMesh(snowMesh, snowVertices, snowTriangles, snowUVs);
-
-    bedrockMR.material = bedrockMaterial;
-    stoneMR.material = stoneMaterial;
-    grassMR.material = grassMaterial;
-    dirtMR.material = dirtMaterial;
-    snowMR.material = snowMaterial;
-  }
-
-  BlockType getBlock(int x, int y, int z)
-  {
-    // convert to world coordinates
-    float worldX = x + chunkCoordinates.x * CHUNK_WIDTH;
-    float worldZ = z + chunkCoordinates.y * CHUNK_DEPTH;
-
-    // different Noises
-    float scale = 0.005f;
-    float continentalnessNoise = Mathf.PerlinNoise(worldX * scale, worldZ * scale);
-    float erosionNoise = Mathf.PerlinNoise(worldX * scale + 500f, worldZ * scale + 500f);
-    float rockyNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
-    float moistureNoise = Mathf.PerlinNoise(worldX * scale + 250, worldZ * scale + 250);
-    float tempNoise = Mathf.PerlinNoise(worldX * scale + 500, worldZ * scale + 500);
-
-    // Splines for Coninentalness
-    float continentalHeight;
-    if (continentalnessNoise < .2f)
-      continentalHeight = 30f + continentalnessNoise * 100f; // (30 - 50)
-    else if (continentalnessNoise < .5f)
-      continentalHeight = 50f + (continentalnessNoise - .2f) * 33.3f; // (50-60)
-    else if (continentalnessNoise < .7f)
-      continentalHeight = 60f + (continentalnessNoise - .5f) * 300f; // (60-120)
-    else if (continentalnessNoise < .8f)
-      continentalHeight = 120f; // high flat planes(120)
-    else
-      continentalHeight = 120f + (continentalnessNoise - .8f) * 400f; // (120 - 200)
-
-    // erosion factor reduces terrain height when
-    // erosion noise is high, keep same height if 0
-    float erosionFactor = Mathf.Lerp(1f, 0.6f, erosionNoise);
-
-    // 
-    float detailScale = 0.03f;
-    float microDetailScale = 0.1f;
-
-    float mediumDetails = Mathf.PerlinNoise(worldX * detailScale, worldZ * detailScale) * 15f;
-    float smallDetails = Mathf.PerlinNoise(worldX * microDetailScale, worldZ * microDetailScale) * 5f;
-
-    // final terrain height
-    float terrainHeight = continentalHeight * erosionFactor + mediumDetails + smallDetails * 0.5f;
-
-    float seaLevel = 50f;
-    float snowLevel = 100f;
-    float mountainLevel = 120f;
-
-    // Calculate block type based on height and other factors
-    if (y <= terrainHeight - 4)
+    foreach (var entry in meshDataByType)
     {
-      return BlockType.stone;
-    }
-    else if (y <= terrainHeight)
-    {
-      // If statements placed by priority for each height category 
+      BlockType blockType = entry.Key;
+      MeshData meshData = entry.Value;
 
-      // Mountains: 120+
-      if (y > mountainLevel)
+      if (meshData.Vertices.Count == 0)
       {
-        if (rockyNoise >= .6f)
-          return BlockType.stone;
-
-        if (tempNoise <= .2f)
-          return BlockType.snow;
-
-        if (moistureNoise >= .8f)
-          return BlockType.dirt;
-
-        return BlockType.grass;
+        blockObjects[blockType].SetActive(false);
+        continue;
       }
 
-      // Snow Heights: 100 - 120
-      if (y > snowLevel)
-      {
-        if (tempNoise <= .3f)
-          return BlockType.snow;
-
-        if (rockyNoise >= .8f)
-          return BlockType.stone;
-
-        if (moistureNoise >= .8f)
-          return BlockType.dirt;
-
-        return BlockType.grass;
-      }
-
-      // Under Water: 50- 
-      if (y < seaLevel)
-      {
-        if (rockyNoise >= .6f)
-          return BlockType.stone;
-
-        return BlockType.dirt;
-      }
-
-      // Rest of surface 50 - 100
-      if (rockyNoise >= .7f)
-        return BlockType.stone;
-      if (moistureNoise >= .7f)
-        return BlockType.dirt;
-      else
-        return BlockType.grass;
-    }
-
-    return BlockType.empty;
-  }
-
-  void renderChunk()
-  {
-    for (int x = 0; x < CHUNK_WIDTH; x++)
-    {
-      for (int y = 0; y < CHUNK_HEIGHT; y++) 
-      {
-        for(int z = 0;z < CHUNK_DEPTH; z++)
-        {
-          switch (blocks[x][y][z])
-          {
-            case BlockType.bedrock:
-              createBlock(x, y, z, bedrockVertices, bedrockTriangles, bedrockUVs);
-              break;
-            case BlockType.stone:
-              createBlock(x, y, z, stoneVertices, stoneTriangles, stoneUVs);
-              break;
-            case BlockType.grass:
-              createBlock(x, y, z, grassVertices, grassTriangles, grassUVs);
-              break;
-            case BlockType.dirt:
-              createBlock(x, y, z, dirtVertices, dirtTriangles, dirtUVs);
-              break;
-            case BlockType.snow:
-              createBlock(x, y, z, snowVertices, snowTriangles, snowUVs);
-              break;
-            default: 
-              break;
-          }
-        }
-      } 
+      CreateMesh(meshData.Mesh, meshData.Vertices, meshData.Triangles, meshData.UVs);
+      blockObjects[blockType].SetActive(true);
     }
   }
 
-  void createBlock(int x, int y, int z, List<Vector3> vertices,
-                   List<int> triangles, List<Vector2> uvs)
+  private void ApplyMaterials()
   {
-    // bottom face
-    if (y <= 0 || blocks[x][y - 1][z] == BlockType.empty)
+    if (meshDataByType.TryGetValue(BlockType.Bedrock, out MeshData bedrockData))
+      bedrockData.Renderer.material = bedrockMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Stone, out MeshData stoneData))
+      stoneData.Renderer.material = stoneMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Grass, out MeshData grassData))
+      grassData.Renderer.material = grassMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Dirt, out MeshData dirtData))
+      dirtData.Renderer.material = dirtMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Snow, out MeshData snowData))
+      snowData.Renderer.material = snowMaterial;
+  }
+
+  private bool IsBlockVisible(int x, int y, int z)
+  {
+    // true if one face is visible
+    return
+        IsEmpty(x, y - 1, z) || // Bottom
+        IsEmpty(x, y + 1, z) || // Top
+        IsEmpty(x, y, z - 1) || // Front
+        IsEmpty(x, y, z + 1) || // Back
+        IsEmpty(x - 1, y, z) || // Left
+        IsEmpty(x + 1, y, z);   // Right
+  }
+
+  private void AddBlockToMesh(int x, int y, int z, BlockType blockType)
+  {
+    if (!meshDataByType.TryGetValue(blockType, out MeshData meshData))
+      return;
+
+    // Bottom face
+    if (IsEmpty(x, y - 1, z))
     {
-      createQuad(
-        new Vector3[4] {
-          new(x, y, z), new(x, y, z + 1),
-          new(x + 1, y, z + 1), new(x + 1, y, z)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x, y, z),
+          new Vector3(x, y, z + 1),
+          new Vector3(x + 1, y, z + 1),
+          new Vector3(x + 1, y, z),
+          meshData
       );
     }
 
     // Top face
-    if (y >= CHUNK_HEIGHT -1 || blocks[x][y + 1][z] == BlockType.empty)
+    if (IsEmpty(x, y + 1, z))
     {
-      createQuad(
-        new Vector3[4] {
-        new (x, y + 1, z), new (x + 1, y + 1, z),
-        new (x + 1, y + 1, z + 1), new (x, y + 1, z + 1)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x, y + 1, z),
+          new Vector3(x + 1, y + 1, z),
+          new Vector3(x + 1, y + 1, z + 1),
+          new Vector3(x, y + 1, z + 1),
+          meshData
       );
     }
 
     // Front face (z = 0)
-    if (z <= 0 || blocks[x][y][z-1] == BlockType.empty)
+    if (IsEmpty(x, y, z - 1))
     {
-      createQuad(
-        new Vector3[4] {
-        new (x, y, z), new (x + 1, y, z),
-        new (x + 1, y + 1, z), new (x, y + 1, z)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x, y, z),
+          new Vector3(x + 1, y, z),
+          new Vector3(x + 1, y + 1, z),
+          new Vector3(x, y + 1, z),
+          meshData
       );
     }
 
     // Back face (z = 1)
-    if (z >= CHUNK_DEPTH-1 || blocks[x][y][z+1] == BlockType.empty)
+    if (IsEmpty(x, y, z + 1))
     {
-      createQuad(
-        new Vector3[4] {
-        new (x, y, z + 1), new (x, y + 1, z + 1),
-        new (x + 1, y + 1, z + 1), new (x + 1, y, z + 1)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x, y, z + 1),
+          new Vector3(x, y + 1, z + 1),
+          new Vector3(x + 1, y + 1, z + 1),
+          new Vector3(x + 1, y, z + 1),
+          meshData
       );
     }
 
     // Left face (x = 0)
-    if (x <= 0 || blocks[x-1][y][z] == BlockType.empty)
+    if (IsEmpty(x - 1, y, z))
     {
-      createQuad(
-        new Vector3[4] {
-        new (x, y, z), new (x, y + 1, z),
-        new (x, y + 1, z + 1), new (x, y, z + 1)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x, y, z),
+          new Vector3(x, y + 1, z),
+          new Vector3(x, y + 1, z + 1),
+          new Vector3(x, y, z + 1),
+          meshData
       );
     }
 
     // Right face (x = 1)
-    if (x >= CHUNK_WIDTH-1 || blocks[x+1][y][z] == BlockType.empty)
+    if (IsEmpty(x + 1, y, z))
     {
-      createQuad(
-        new Vector3[4] {
-        new (x + 1, y, z), new (x + 1, y, z + 1),
-        new (x + 1, y + 1, z + 1), new (x + 1, y + 1, z)
-        },
-        vertices, triangles, uvs
+      CreateQuad(
+          new Vector3(x + 1, y, z),
+          new Vector3(x + 1, y, z + 1),
+          new Vector3(x + 1, y + 1, z + 1),
+          new Vector3(x + 1, y + 1, z),
+          meshData
       );
     }
   }
 
-  void createQuad(Vector3[] quadVertices, List<Vector3> vertices, 
-                  List<int> triangles, List<Vector2> uvs)
+  private void CreateQuad(Vector3 v0, Vector3 v1, Vector3 v2, Vector3 v3, MeshData meshData)
   {
-    int offset = vertices.Count;
+    int offset = meshData.Vertices.Count;
 
-    vertices.Add(quadVertices[0]);
-    vertices.Add(quadVertices[1]);
-    vertices.Add(quadVertices[2]);
-    vertices.Add(quadVertices[3]);
-    
-    triangles.Add(offset + 2);
-    triangles.Add(offset + 1);
-    triangles.Add(offset);
-    
-    triangles.Add(offset + 3);
-    triangles.Add(offset + 2);
-    triangles.Add(offset);
-    
-    uvs.Add(new Vector2(0, 0)); // Bottom-left
-    uvs.Add(new Vector2(1, 0)); // Bottom-right
-    uvs.Add(new Vector2(1, 1)); // Top-right
-    uvs.Add(new Vector2(0, 1)); // Top-left
+    meshData.Vertices.Add(v0);
+    meshData.Vertices.Add(v1);
+    meshData.Vertices.Add(v2);
+    meshData.Vertices.Add(v3);
+
+    // First triangle
+    meshData.Triangles.Add(offset + 2);
+    meshData.Triangles.Add(offset + 1);
+    meshData.Triangles.Add(offset);
+
+    // Second triangle
+    meshData.Triangles.Add(offset + 3);
+    meshData.Triangles.Add(offset + 2);
+    meshData.Triangles.Add(offset);
+
+    // UVs
+    meshData.UVs.Add(new Vector2(0, 0)); // Bottom-left
+    meshData.UVs.Add(new Vector2(1, 0)); // Bottom-right
+    meshData.UVs.Add(new Vector2(1, 1)); // Top-right
+    meshData.UVs.Add(new Vector2(0, 1)); // Top-left
   }
 
-  void CreateMesh(Mesh mesh, List<Vector3> vertices, 
-                  List<int> triangles, List<Vector2> uvs)
+  private void CreateMesh(Mesh mesh, List<Vector3> vertices, List<int> triangles, List<Vector2> uvs)
   {
     mesh.Clear();
     mesh.vertices = vertices.ToArray();
     mesh.triangles = triangles.ToArray();
     mesh.uv = uvs.ToArray();
     mesh.RecalculateNormals();
+  }
+
+  private int GetBlockIndex(int x, int y, int z)
+  {
+    return (x * CHUNK_HEIGHT * CHUNK_DEPTH) + (y * CHUNK_DEPTH) + z;
+  }
+
+  private BlockType GetBlock(int x, int y, int z)
+  {
+    if (x < 0 || x >= CHUNK_WIDTH || y < 0 || y >= CHUNK_HEIGHT || z < 0 || z >= CHUNK_DEPTH)
+      return BlockType.Empty;
+
+    return blocks[GetBlockIndex(x, y, z)];
+  }
+
+  private bool IsEmpty(int x, int y, int z)
+  {
+    if (x < 0 || x >= CHUNK_WIDTH || y < 0 || y >= CHUNK_HEIGHT || z < 0 || z >= CHUNK_DEPTH)
+      return true;
+
+    return GetBlock(x, y, z) == BlockType.Empty;
   }
 }
