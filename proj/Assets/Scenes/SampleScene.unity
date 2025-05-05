@@ -320,17 +320,18 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   chunkPrefab: {fileID: 3956766250430175192, guid: 54444ca845a407f409653b0ebc501e2f, type: 3}
   playerPrefab: {fileID: 153315945350047872, guid: fc9b2cf6ceea87043a5e02b8a76106a6, type: 3}
-  renderDistance: 5
+  renderDistance: 6
   chunkCoordRange:
     x: -1000
     y: 1000
   maxLoadedChunks: 100
-  priorityUpdateInterval: 0.2
-  viewAngleWeight: 100
+  priorityUpdateInterval: 0
+  viewAngleWeight: 10
   playerTransform: {fileID: 0}
   camTransform: {fileID: 0}
-  minPriorityThreshold: 3
+  minPriorityThreshold: 1
   visibiltyThreshold: 0.4
+  immediateRange: 1
 --- !u!4 &1788068800
 Transform:
   m_ObjectHideFlags: 0

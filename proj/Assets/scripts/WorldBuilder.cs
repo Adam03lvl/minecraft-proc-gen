@@ -6,28 +6,26 @@ public class WorldBuilder : MonoBehaviour
 {
   public GameObject chunkPrefab;
   public GameObject playerPrefab;
-  public int renderDistance;
   public int2 chunkCoordRange;
-  public int maxLoadedChunks;
-  public float priorityUpdateInterval = 0.2f;
-  public float viewAngleWeight = 3.0f;
-  public Transform playerTransform;
-  public Transform camTransform;
-  public float minPriorityThreshold;
+  public int renderDistance;
+  public int immediateRange;
+  public float priorityThreshold;
   public float visibiltyThreshold;
 
-  private Dictionary<int2, Chunk> loadedChunks = new Dictionary<int2, Chunk>();
-  private List<ChunkPriorityEntry> chunkPriorities = new List<ChunkPriorityEntry>(256); // Pre-allocate capacity
-  private int2 currentChunkPos;
-  private float timeSinceLastPriorityUpdate = 0;
-
+  private int maxLoadedChunks = 100;
+  private Transform playerTransform;
+  private Transform camTransform;
   private Vector3 lastPlayerPosition;
   private Vector3 lastCamForward;
-  private HashSet<int2> immediateChunksToLoad = new HashSet<int2>();
-  private Queue<int2> chunksToCreate = new Queue<int2>();
-  private Queue<int2> chunksToDestroy = new Queue<int2>();
+  private int2 currentChunkPos;
 
-  // Structure to hold chunk priority information
+  private readonly HashSet<int2> loadedChunks = new HashSet<int2> ();
+  private readonly HashSet<int2> immediateChunksToLoad = new HashSet<int2>();
+  private readonly List<ChunkPriorityEntry> chunkPriorities = new List<ChunkPriorityEntry>(256);
+  private readonly Queue<int2> chunksToCreate = new Queue<int2>();
+  private readonly Queue<int2> chunksToDestroy = new Queue<int2>();
+
+  // Struct to hold chunk priority information
   private struct ChunkPriorityEntry
   {
     public int2 coordinates;
@@ -41,7 +39,6 @@ public class WorldBuilder : MonoBehaviour
       isLoaded = loaded;
     }
   }
-
   void Start()
   {
     // spawn player at Random position within the range
@@ -52,16 +49,9 @@ public class WorldBuilder : MonoBehaviour
     playerTransform = player.transform;
     camTransform = CameraSwitcher.EnabledCamera.transform;
 
-    // Cache initial values
     lastPlayerPosition = playerTransform.position;
     lastCamForward = camTransform.forward;
-
-    // Create initial chunk
     currentChunkPos = GetChunkPosFromWorldPos(playerTransform.position);
-    CreateChunk(currentChunkPos);
-
-    // Load First round of chunks
-    UpdateLoadedChunks();
   }
 
   void Update()
@@ -72,55 +62,42 @@ public class WorldBuilder : MonoBehaviour
     if (Vector3.Distance(lastPlayerPosition, playerTransform.position) > 0.5f ||
         Vector3.Angle(lastCamForward, camTransform.forward) > 5f)
     {
-      // Update cached values
       lastPlayerPosition = playerTransform.position;
       lastCamForward = camTransform == null ? playerTransform.forward : camTransform.forward;
 
-      // if player moved to a new chunk, immediatly load it
       int2 playerChunkPos = GetChunkPosFromWorldPos(playerTransform.position);
       if (!currentChunkPos.Equals(playerChunkPos))
       {
         currentChunkPos = playerChunkPos;
 
-        if (!loadedChunks.ContainsKey(currentChunkPos))
+        if (!loadedChunks.Contains(currentChunkPos))
         {
           chunksToCreate.Enqueue(currentChunkPos);
         }
 
-        // Reset timer
-        timeSinceLastPriorityUpdate = priorityUpdateInterval;
       }
     }
 
-    timeSinceLastPriorityUpdate += Time.deltaTime;
-    if (timeSinceLastPriorityUpdate >= priorityUpdateInterval)
-    {
-      timeSinceLastPriorityUpdate = 0;
-      UpdateLoadedChunks();
-      executeOperations();
-    }
+    UpdateLoadedChunks();
+    ExecuteOperations();
   }
 
-  void executeOperations()
+  void ExecuteOperations()
   {
     // Destroy
     while (chunksToDestroy.Count > 0)
     {
       int2 chunkCoord = chunksToDestroy.Dequeue();
-      if (loadedChunks.ContainsKey(chunkCoord))
-      {
+      if (loadedChunks.Contains(chunkCoord) && !immediateChunksToLoad.Contains(chunkCoord))
         UnloadChunk(chunkCoord);
-      }
     }
 
     // Create
     while (chunksToCreate.Count > 0)
     {
       int2 chunkCoord = chunksToCreate.Dequeue();
-      if (!loadedChunks.ContainsKey(chunkCoord))
-      {
+      if (!loadedChunks.Contains(chunkCoord))
         CreateChunk(chunkCoord);
-      }
     }
   }
 
@@ -129,100 +106,74 @@ public class WorldBuilder : MonoBehaviour
     chunkPriorities.Clear();
     immediateChunksToLoad.Clear();
 
-    // Ensure immediate chunks around player are considered with high priority
-    int immediateRange = 1;
     for (int x = -immediateRange; x <= immediateRange; x++)
     {
       for (int z = -immediateRange; z <= immediateRange; z++)
       {
         int2 chunkCoord = new int2(currentChunkPos.x + x, currentChunkPos.y + z);
-
-        // Skip already loaded chunks
-        if (loadedChunks.ContainsKey(chunkCoord))
-          continue;
-
-        // Add to set of immediate chunks to load
         immediateChunksToLoad.Add(chunkCoord);
 
-        // Force high priority for immediate chunks
-        float priority = x == 0 && z == 0 ? float.MaxValue : 100f;
+        float priority = x == 0 && z == 0 ? 101f : 100f;
         chunkPriorities.Add(new ChunkPriorityEntry(chunkCoord, priority, false));
       }
     }
 
-    // Calculate priorities for currently loaded chunks
-    foreach (int2 coords in loadedChunks.Keys)
+    // update loaded chnunks' priorities
+    foreach (int2 coords in loadedChunks)
     {
-      // Skip recalculating priority for chunks we know we'll keep
+      // skip immediate
       if (coords.Equals(currentChunkPos) ||
-          Mathf.Abs(coords.x - currentChunkPos.x) <= immediateRange &&
-          Mathf.Abs(coords.y - currentChunkPos.y) <= immediateRange)
+          immediateChunksToLoad.Contains(coords))
       { continue; }
 
       float priority = CalculateChunkPriority(coords);
       chunkPriorities.Add(new ChunkPriorityEntry(coords, priority, true));
     }
 
-    // Optimized approach for potential chunks to load:
-    int searchRange = renderDistance;
     int chunksAdded = 0;
-    int maxCandidates = (int)Mathf.Pow(renderDistance * 2, 2); // Cap candidate chunks to avoid excessive calculations
-
-    // Search in expanding rings to prioritize closer chunks
-    for (int ring = immediateRange + 1; ring <= searchRange; ring++)
+    
+    // Iterate through render distance square and filter euclidian distance
+    for (int x = -renderDistance; x <= renderDistance; x++)
     {
-      // Process top and bottom rows of the ring
-      for (int x = -ring; x <= ring; x++)
+      for (int z = -renderDistance; z <= renderDistance; z++)
       {
-        // Top row
-        int2 topRow = new int2(currentChunkPos.x + x, currentChunkPos.y - ring);
-        if (getChunkVisibility(topRow) > visibiltyThreshold)
-          ProcessPotentialChunk(topRow, ref chunksAdded);
-
-        // Bottom row
-        int2 botRow = new int2(currentChunkPos.x + x, currentChunkPos.y + ring);
-        if (getChunkVisibility(botRow) > visibiltyThreshold)
-          ProcessPotentialChunk(botRow, ref chunksAdded);
-
-        if (chunksAdded >= maxCandidates) break;
+        // euclidian distance
+        float distSq = x * x + z * z;
+        
+        // comparing squares avoids square root
+        if (distSq > renderDistance * renderDistance)
+          continue;
+          
+        int2 chunkCoord = new int2(currentChunkPos.x + x, currentChunkPos.y + z);
+        if (immediateChunksToLoad.Contains(chunkCoord))
+          continue;
+          
+        float visibility = GetChunkVisibility(chunkCoord);
+        if (visibility > visibiltyThreshold)
+          ProcessPotentialChunk(chunkCoord, ref chunksAdded);
+        
+        if (chunksAdded >= maxLoadedChunks)
+          break;
       }
-      if (chunksAdded >= maxCandidates) break;
-
-      // Process left and right columns of the ring (excluding corners which we've already done)
-      for (int z = -ring + 1; z < ring; z++)
-      {
-        // Left column
-        int2 leftCol = new int2(currentChunkPos.x - ring, currentChunkPos.y + z);
-        if (getChunkVisibility(leftCol) > visibiltyThreshold)
-          ProcessPotentialChunk(leftCol, ref chunksAdded);
-
-        // Right column
-        int2 rightCol = new int2(currentChunkPos.x + ring, currentChunkPos.y + z);
-        if (getChunkVisibility(rightCol) > visibiltyThreshold)
-          ProcessPotentialChunk(rightCol, ref chunksAdded);
-
-        if (chunksAdded >= maxCandidates) break;
-      }
-      if (chunksAdded >= maxCandidates) break;
+      
+      if (chunksAdded >= maxLoadedChunks)
+        break;
     }
 
-    // Sort by priority (highest first)
+    // Sort priorities
     chunkPriorities.Sort((a, b) => b.priority.CompareTo(a.priority));
 
-    // Process chunks that need to be loaded/unloaded
     ProcessChunkQueue();
   }
 
   private bool ProcessPotentialChunk(int2 chunkCoord, ref int chunksAdded)
   {
-    // Skip already loaded chunks and immediate chunks we already processed
-    if (loadedChunks.ContainsKey(chunkCoord) || immediateChunksToLoad.Contains(chunkCoord))
+    if (immediateChunksToLoad.Contains(chunkCoord))
       return false;
 
     float priority = CalculateChunkPriority(chunkCoord);
 
-    // Only consider chunks with sufficient priority
-    if (priority > minPriorityThreshold)
+    if (priority > priorityThreshold)
     {
       chunkPriorities.Add(new ChunkPriorityEntry(chunkCoord, priority, false));
       chunksAdded++;
@@ -234,15 +185,17 @@ public class WorldBuilder : MonoBehaviour
 
   void ProcessChunkQueue()
   {
-    // Separate loaded and unloaded chunks for processing
     List<ChunkPriorityEntry> unloadCandidates = new List<ChunkPriorityEntry>();
     List<ChunkPriorityEntry> loadCandidates = new List<ChunkPriorityEntry>();
 
     foreach (var entry in chunkPriorities)
     {
+      // handled separately
+      if (immediateChunksToLoad.Contains(entry.coordinates))
+        continue;
+        
       if (entry.isLoaded)
       {
-        // Skip the player's current chunk - never unload it
         if (entry.coordinates.Equals(currentChunkPos))
           continue;
 
@@ -251,88 +204,72 @@ public class WorldBuilder : MonoBehaviour
       }
       else
       {
-        // Check priority threshold for potential load candidates
-        bool isImmediateNeighbor = immediateChunksToLoad.Contains(entry.coordinates);
-        if (isImmediateNeighbor || entry.priority >= minPriorityThreshold)
+        if (entry.priority >= priorityThreshold)
         {
           loadCandidates.Add(entry);
         }
       }
     }
 
-    // Sort unload candidates by ascending priority (lowest first - these get unloaded first)
-    unloadCandidates.Sort((a, b) => a.priority.CompareTo(b.priority));
-
-    // First, directly load immediate chunks (top priority)
     foreach (var chunkCoord in immediateChunksToLoad)
     {
-      if (!loadedChunks.ContainsKey(chunkCoord))
-      {
+      if (!loadedChunks.Contains(chunkCoord))
         chunksToCreate.Enqueue(chunkCoord);
-      }
     }
 
-    // Now handle rest of the chunks
+    // sort by priority
+    unloadCandidates.Sort((a, b) => a.priority.CompareTo(b.priority));
+
     foreach (var entry in loadCandidates)
     {
-      // Skip immediate chunks as we already processed them
-      if (immediateChunksToLoad.Contains(entry.coordinates))
-        continue;
-
-      // If we're under the chunk limit, just add the chunk
-      if (loadedChunks.Count + chunksToCreate.Count < maxLoadedChunks)
+      if (loadedChunks.Count + chunksToCreate.Count - chunksToDestroy.Count < maxLoadedChunks)
       {
         chunksToCreate.Enqueue(entry.coordinates);
         continue;
       }
 
-      // Otherwise, we need to swap with a lower priority chunk if possible
+      // swap chunks if full
       if (unloadCandidates.Count > 0)
       {
-        // Get the lowest priority chunk
         var lowestPriorityChunk = unloadCandidates[0];
         unloadCandidates.RemoveAt(0);
 
-        // Unload it and load the new one
-        chunksToDestroy.Enqueue(lowestPriorityChunk.coordinates);
-        chunksToCreate.Enqueue(entry.coordinates);
+        if (entry.priority > lowestPriorityChunk.priority &&
+            !immediateChunksToLoad.Contains(lowestPriorityChunk.coordinates))
+        {
+          chunksToDestroy.Enqueue(lowestPriorityChunk.coordinates);
+          chunksToCreate.Enqueue(entry.coordinates);
+        }
       }
-      else
-      {
-        // No more chunks to swap, we're done
-        break;
-      }
+      else break;
     }
 
     // Unload low priority chunks
     foreach (var entry in unloadCandidates)
     {
-      if (entry.priority < minPriorityThreshold)
-      {
+      if (!immediateChunksToLoad.Contains(entry.coordinates) && entry.priority < priorityThreshold)
         chunksToDestroy.Enqueue(entry.coordinates);
-      }
-      else
-      {
-        break;
-      }
     }
   }
 
   float CalculateChunkPriority(int2 chunkCoord)
   {
-    // The chunk the player is standing on always gets maximum priority
     if (chunkCoord.Equals(currentChunkPos))
       return 101f;
 
-    float dotProduct = getChunkVisibility(chunkCoord);
-    float viewingAngleFactor = Mathf.Max(visibiltyThreshold, dotProduct) + 2;
 
-    // If chunk is outside view send it to purgatory
-    if (dotProduct < visibiltyThreshold)
+    // Calculate Euclidean distance squared
+    float distSq = (chunkCoord.x - currentChunkPos.x) * (chunkCoord.x - currentChunkPos.x) + 
+                  (chunkCoord.y - currentChunkPos.y) * (chunkCoord.y - currentChunkPos.y);
+    float dotProduct = GetChunkVisibility(chunkCoord);
+
+    // If chunk is outside view or too far send it to purgatory
+    if (dotProduct < visibiltyThreshold || distSq > renderDistance * renderDistance)
       return 0f;
 
-    // return final priority calculation
-    return Mathf.Pow(viewingAngleFactor,3) * viewAngleWeight;
+    float viewingAngleFactor = Mathf.Max(visibiltyThreshold, dotProduct) + 1;
+
+    return Mathf.Pow(viewingAngleFactor, 3);
   }
 
   private int2 GetChunkPosFromWorldPos(Vector3 worldPos)
@@ -343,20 +280,18 @@ public class WorldBuilder : MonoBehaviour
     );
   }
 
-  private float getChunkVisibility(int2 chunkCoord)
+  private float GetChunkVisibility(int2 chunkCoord)
   {
     Vector3 chunkCenterWorld = new Vector3(
         chunkCoord.x * Chunk.CHUNK_WIDTH + Chunk.CHUNK_WIDTH / 2,
-        camTransform.position.y, // Match cameraheight for more accurate directional priority
+        camTransform.position.y,
         chunkCoord.y * Chunk.CHUNK_DEPTH + Chunk.CHUNK_DEPTH / 2
     );
 
     Vector3 directionToChunk = chunkCenterWorld - playerTransform.position;
-    float sqrDistance = directionToChunk.sqrMagnitude; // Faster than .magnitude
+    float distance = Mathf.Pow(directionToChunk.sqrMagnitude, .5f);
 
-    // Calculate view angle factor (how much the chunk is in front of the player)
-    float invDist = 1f / Mathf.Sqrt(sqrDistance);
-    Vector3 dirNormalized = directionToChunk * invDist;
+    Vector3 dirNormalized = directionToChunk * Mathf.Pow(distance,-1);
 
     // dot product
     return Vector3.Dot(camTransform.forward, dirNormalized);
@@ -364,8 +299,7 @@ public class WorldBuilder : MonoBehaviour
 
   private void CreateChunk(int2 chunkCoordinates)
   {
-    // Skip if already exists
-    if (loadedChunks.ContainsKey(chunkCoordinates))
+    if (loadedChunks.Contains(chunkCoordinates))
       return;
 
     GameObject chunkObject = Instantiate(chunkPrefab);
@@ -373,15 +307,15 @@ public class WorldBuilder : MonoBehaviour
     Chunk chunk = chunkObject.GetComponent<Chunk>();
     chunk.GenerateChunk(chunkCoordinates);
 
-    loadedChunks.Add(chunkCoordinates, chunk);
+    loadedChunks.Add(chunkCoordinates);
     Debug.Log($"Created chunk at {chunkCoordinates}");
   }
 
   private void UnloadChunk(int2 chunkCoordinates)
   {
-    if (loadedChunks.TryGetValue(chunkCoordinates, out Chunk chunk))
+    if (loadedChunks.Contains(chunkCoordinates))
     {
-      Destroy(chunk.gameObject);
+      Destroy(GameObject.Find($"Chunk_{chunkCoordinates.x}_{chunkCoordinates.y}"));
       loadedChunks.Remove(chunkCoordinates);
 
       Debug.Log($"Unloaded chunk at {chunkCoordinates}");
