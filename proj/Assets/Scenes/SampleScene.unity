@@ -160,7 +160,7 @@ Light:
     m_Strength: 1
     m_Bias: 0.05
     m_NormalBias: 0.4
-    m_NearPlane: 0.2
+    m_NearPlane: 1
     m_CullingMatrixOverride:
       e00: 1
       e01: 0
@@ -320,18 +320,13 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   chunkPrefab: {fileID: 3956766250430175192, guid: 54444ca845a407f409653b0ebc501e2f, type: 3}
   playerPrefab: {fileID: 153315945350047872, guid: fc9b2cf6ceea87043a5e02b8a76106a6, type: 3}
-  renderDistance: 6
   chunkCoordRange:
     x: -1000
     y: 1000
-  maxLoadedChunks: 100
-  priorityUpdateInterval: 0
-  viewAngleWeight: 10
-  playerTransform: {fileID: 0}
-  camTransform: {fileID: 0}
-  minPriorityThreshold: 1
-  visibiltyThreshold: 0.4
+  renderDistance: 7
   immediateRange: 1
+  priorityThreshold: 3
+  visibiltyThreshold: 0.3
 --- !u!4 &1788068800
 Transform:
   m_ObjectHideFlags: 0

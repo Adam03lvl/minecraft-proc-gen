@@ -49,7 +49,5 @@ MonoBehaviour:
   grassMaterial: {fileID: 2100000, guid: 2bb809ae816d4d44994b0b17cc7aefa6, type: 2}
   dirtMaterial: {fileID: 2100000, guid: 4e6f5fc9c55c9ef4abe5f8aa9b733884, type: 2}
   snowMaterial: {fileID: 2100000, guid: 4b45075b092449f499b75d8b19fee673, type: 2}
-  waterMaterial: {fileID: 0}
-  chunkCoordinates:
-    x: 0
-    y: 0
+  waterMaterial: {fileID: 2100000, guid: 8c46534a0b32c604394e198655fb72e4, type: 2}
+  obsidianMaterial: {fileID: 2100000, guid: 725764c2254ec7a40a23bccdf38d1ea7, type: 2}

@@ -12,7 +12,7 @@ public class WorldBuilder : MonoBehaviour
   public float priorityThreshold;
   public float visibiltyThreshold;
 
-  private int maxLoadedChunks = 100;
+  private int maxLoadedChunks = 1000;
   private Transform playerTransform;
   private Transform camTransform;
   private Vector3 lastPlayerPosition;
@@ -48,6 +48,7 @@ public class WorldBuilder : MonoBehaviour
     player.transform.position = new Vector3(x * Chunk.CHUNK_WIDTH, 60, y * Chunk.CHUNK_DEPTH);
     playerTransform = player.transform;
     camTransform = CameraSwitcher.EnabledCamera.transform;
+    maxLoadedChunks = (renderDistance * renderDistance) *2;
 
     lastPlayerPosition = playerTransform.position;
     lastCamForward = camTransform.forward;
@@ -291,7 +292,7 @@ public class WorldBuilder : MonoBehaviour
     Vector3 directionToChunk = chunkCenterWorld - playerTransform.position;
     float distance = Mathf.Pow(directionToChunk.sqrMagnitude, .5f);
 
-    Vector3 dirNormalized = directionToChunk * Mathf.Pow(distance,-1);
+    Vector3 dirNormalized = directionToChunk.normalized;
 
     // dot product
     return Vector3.Dot(camTransform.forward, dirNormalized);
@@ -302,10 +303,15 @@ public class WorldBuilder : MonoBehaviour
     if (loadedChunks.Contains(chunkCoordinates))
       return;
 
+
     GameObject chunkObject = Instantiate(chunkPrefab);
     chunkObject.name = $"Chunk_{chunkCoordinates.x}_{chunkCoordinates.y}";
     Chunk chunk = chunkObject.GetComponent<Chunk>();
-    chunk.GenerateChunk(chunkCoordinates);
+
+    if (chunkCoordinates.x % 10 == 0 || chunkCoordinates.y % 10 == 0)
+      chunk.GenerateChunk(chunkCoordinates, true);
+    else
+      chunk.GenerateChunk(chunkCoordinates, false);
 
     loadedChunks.Add(chunkCoordinates);
     Debug.Log($"Created chunk at {chunkCoordinates}");

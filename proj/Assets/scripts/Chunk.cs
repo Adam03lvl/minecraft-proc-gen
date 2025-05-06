@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using Unity.Mathematics;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 public enum BlockType
 {
@@ -18,7 +19,7 @@ public class Chunk : MonoBehaviour
   public static readonly int CHUNK_WIDTH = 32;
   public static readonly int CHUNK_HEIGHT = 128;
   public static readonly int CHUNK_DEPTH = 32;
-  public static readonly float SEA_LEVEL = 30f;
+  public static readonly float SEA_LEVEL = 40.7f;
   public static readonly float SNOW_LEVEL = 100f;
   public static readonly float MOUNTAIN_LEVEL = 110f;
 
@@ -28,9 +29,9 @@ public class Chunk : MonoBehaviour
   public Material dirtMaterial;
   public Material snowMaterial;
   public Material waterMaterial;
+  public Material obsidianMaterial;
 
   private int2 chunkCoordinates;
-
   private BlockType[] blocks;
 
   private Dictionary<BlockType, MeshData> meshDataByType = new Dictionary<BlockType, MeshData>();
@@ -48,6 +49,13 @@ public class Chunk : MonoBehaviour
 
   private void Awake()
   {
+    if (bedrockMaterial == null) Debug.LogWarning("Bedrock material not assigned");
+    if (stoneMaterial == null) Debug.LogWarning("Stone material not assigned");
+    if (grassMaterial == null) Debug.LogWarning("Grass material not assigned");
+    if (dirtMaterial == null) Debug.LogWarning("Dirt material not assigned");
+    if (snowMaterial == null) Debug.LogWarning("Snow material not assigned");
+    if (waterMaterial == null) Debug.LogWarning("Water material not assigned");
+
     blocks = new BlockType[CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_DEPTH];
 
     InitializeMeshData(BlockType.Bedrock, "Bedrock");
@@ -55,6 +63,7 @@ public class Chunk : MonoBehaviour
     InitializeMeshData(BlockType.Grass, "Grass");
     InitializeMeshData(BlockType.Dirt, "Dirt");
     InitializeMeshData(BlockType.Snow, "Snow");
+    InitializeMeshData(BlockType.Water, "Water");
   }
 
   private void InitializeMeshData(BlockType blockType, string name)
@@ -72,16 +81,7 @@ public class Chunk : MonoBehaviour
     blockObjects[blockType] = blockObject;
   }
 
-  private void Start()
-  {
-    if (bedrockMaterial == null) Debug.LogWarning("Bedrock material not assigned");
-    if (stoneMaterial == null) Debug.LogWarning("Stone material not assigned");
-    if (grassMaterial == null) Debug.LogWarning("Grass material not assigned");
-    if (dirtMaterial == null) Debug.LogWarning("Dirt material not assigned");
-    if (snowMaterial == null) Debug.LogWarning("Snow material not assigned");
-  }
-
-  public void GenerateChunk(int2 coordinates)
+  public void GenerateChunk(int2 coordinates, bool shouldRenderPortal)
   {
     chunkCoordinates = coordinates;
 
@@ -92,7 +92,10 @@ public class Chunk : MonoBehaviour
     );
 
     GenerateTerrainData();
+    GenerateTesselatedPlane(CHUNK_WIDTH, CHUNK_DEPTH);
+    if (shouldRenderPortal) GeneratePortal();
     BuildMeshes();
+
     ApplyMaterials();
   }
 
@@ -123,14 +126,14 @@ public class Chunk : MonoBehaviour
           continentalHeight = 20f + continental * 100f; // (20 - 40)
         else if (continental < 0.5f)
           continentalHeight = 40f + (continental - 0.2f) * 70f; // (40-60)
-        else if (continental < 0.6f)
-          continentalHeight = 60f; // (60)
         else if (continental < 0.7f)
-          continentalHeight = 60f + (continental - 0.6f) * 400f; // (60-100)
+          continentalHeight = 60f; // (60)
         else if (continental < 0.8f)
-          continentalHeight = 100f; // high flat planes(120)
+          continentalHeight = 60f + (continental - 0.7f) * 400f; // (60-100)
+        else if (continental < 0.9f)
+          continentalHeight = 100f; // high flat planes(100)
         else
-          continentalHeight = 100f + (continental - 0.8f) * 100f; // (100 - 128)
+          continentalHeight = 100f + (continental - 0.9f) * 200f; // (100 - 128)
 
         // Erosion reduces terrain height
         float erosionFactor = Mathf.Lerp(1f, 0.4f, erosionNoise[x, z]);
@@ -154,6 +157,7 @@ public class Chunk : MonoBehaviour
         for (int y = 0; y < CHUNK_HEIGHT; y++)
         {
           int index = GetBlockIndex(x, y, z);
+          int blockBeneath = GetBlockIndex(x, y-1, z);
 
           // Bedrock
           if (y < UnityEngine.Random.Range(1, 10))
@@ -204,8 +208,8 @@ public class Chunk : MonoBehaviour
             continue;
           }
 
-          // Under Water: 50-
-          if (y < SEA_LEVEL)
+          // Under Water: 40-
+          if (y < SEA_LEVEL - UnityEngine.Random.Range(0, 1))
           {
             if (rockyNoise[x, z] >= 0.6f)
               blocks[index] = BlockType.Stone;
@@ -224,6 +228,45 @@ public class Chunk : MonoBehaviour
         }
       }
     }
+  }
+
+  private void GenerateTesselatedPlane(int xSquares, int zSquares)
+  {
+    MeshData waterData =  meshDataByType[BlockType.Water];
+    // Create vertices
+    for (int z = 0; z <= zSquares; z++)
+      for (int x = 0; x <= xSquares; x++) 
+      { 
+        waterData.Vertices.Add(new Vector3(x, SEA_LEVEL, z));
+        waterData.UVs.Add(new Vector2(x, z));
+      }
+
+    // Create triangles
+    for (int z = 0; z < zSquares; z++)
+    {
+      for (int x = 0; x < xSquares; x++)
+      {
+        int vertIndex = z * (xSquares + 1) + x;
+
+        // First triangle
+        waterData.Triangles.Add(vertIndex);
+        waterData.Triangles.Add(vertIndex + xSquares + 1);
+        waterData.Triangles.Add(vertIndex + 1);
+
+        // Second triangle
+        waterData.Triangles.Add(vertIndex + 1);
+        waterData.Triangles.Add(vertIndex + xSquares + 1);
+        waterData.Triangles.Add(vertIndex + xSquares + 2);
+
+      }
+    }
+
+    waterData.Renderer.shadowCastingMode = ShadowCastingMode.Off;
+  }
+
+  private void GeneratePortal()
+  {
+
   }
 
   private float[,] GenerateNoiseMap(float scale, float offsetX, float offsetZ)
@@ -300,6 +343,9 @@ public class Chunk : MonoBehaviour
 
     if (meshDataByType.TryGetValue(BlockType.Snow, out MeshData snowData))
       snowData.Renderer.material = snowMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Water, out MeshData waterData))
+      waterData.Renderer.material = waterMaterial;
   }
 
   private bool IsBlockVisible(int x, int y, int z)
