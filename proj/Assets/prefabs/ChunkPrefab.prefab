@@ -51,3 +51,4 @@ MonoBehaviour:
   snowMaterial: {fileID: 2100000, guid: 4b45075b092449f499b75d8b19fee673, type: 2}
   waterMaterial: {fileID: 2100000, guid: 8c46534a0b32c604394e198655fb72e4, type: 2}
   obsidianMaterial: {fileID: 2100000, guid: 725764c2254ec7a40a23bccdf38d1ea7, type: 2}
+  portalMaterial: {fileID: 2100000, guid: 1af0d877938c5aa4cb4f7259b312069f, type: 2}

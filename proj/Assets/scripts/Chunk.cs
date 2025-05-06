@@ -11,6 +11,8 @@ public enum BlockType
   Grass,
   Dirt,
   Snow,
+  Obsidian,
+  Portal,
   Water
 }
 
@@ -30,6 +32,7 @@ public class Chunk : MonoBehaviour
   public Material snowMaterial;
   public Material waterMaterial;
   public Material obsidianMaterial;
+  public Material portalMaterial;
 
   private int2 chunkCoordinates;
   private BlockType[] blocks;
@@ -54,6 +57,8 @@ public class Chunk : MonoBehaviour
     if (grassMaterial == null) Debug.LogWarning("Grass material not assigned");
     if (dirtMaterial == null) Debug.LogWarning("Dirt material not assigned");
     if (snowMaterial == null) Debug.LogWarning("Snow material not assigned");
+    if (obsidianMaterial == null) Debug.LogWarning("Obsidian material not assigned");
+    if (waterMaterial == null) Debug.LogWarning("Portal material not assigned");
     if (waterMaterial == null) Debug.LogWarning("Water material not assigned");
 
     blocks = new BlockType[CHUNK_WIDTH * CHUNK_HEIGHT * CHUNK_DEPTH];
@@ -63,6 +68,8 @@ public class Chunk : MonoBehaviour
     InitializeMeshData(BlockType.Grass, "Grass");
     InitializeMeshData(BlockType.Dirt, "Dirt");
     InitializeMeshData(BlockType.Snow, "Snow");
+    InitializeMeshData(BlockType.Obsidian, "Obsidian");
+    InitializeMeshData(BlockType.Portal, "Portal");
     InitializeMeshData(BlockType.Water, "Water");
   }
 
@@ -126,14 +133,14 @@ public class Chunk : MonoBehaviour
           continentalHeight = 20f + continental * 100f; // (20 - 40)
         else if (continental < 0.5f)
           continentalHeight = 40f + (continental - 0.2f) * 70f; // (40-60)
-        else if (continental < 0.7f)
+        else if (continental < 0.6f)
           continentalHeight = 60f; // (60)
+        else if (continental < 0.7f)
+          continentalHeight = 60f + (continental - 0.6f) * 400f; // (60-100)
         else if (continental < 0.8f)
-          continentalHeight = 60f + (continental - 0.7f) * 400f; // (60-100)
-        else if (continental < 0.9f)
           continentalHeight = 100f; // high flat planes(100)
         else
-          continentalHeight = 100f + (continental - 0.9f) * 200f; // (100 - 128)
+          continentalHeight = 100f + (continental - 0.8f) * 100f; // (100 - 128)
 
         // Erosion reduces terrain height
         float erosionFactor = Mathf.Lerp(1f, 0.4f, erosionNoise[x, z]);
@@ -266,7 +273,113 @@ public class Chunk : MonoBehaviour
 
   private void GeneratePortal()
   {
+    int portalX = UnityEngine.Random.Range(0, CHUNK_WIDTH/2);
+    int portalZ = UnityEngine.Random.Range(0, CHUNK_DEPTH/2);
 
+    int portalWidth = 4;
+    int portalHeight = 5;
+    int portalDepth = 1;
+
+    int highestY = 0;
+
+    // Sample terrain height in the portal area
+    for (int x = portalX; x < portalX + portalWidth; x++)
+    {
+      for (int z = portalZ; z < portalZ + portalDepth; z++)
+      {
+        if (x < 0 || x >= CHUNK_WIDTH || z < 0 || z >= CHUNK_DEPTH)
+          continue;
+
+        // Find the highest non-empty block
+        for (int y = CHUNK_HEIGHT - 1; y >= 0; y--)
+        {
+          BlockType blockType = GetBlock(x, y, z);
+          if (blockType != BlockType.Empty && blockType != BlockType.Water)
+          {
+            highestY = Mathf.Max(highestY, y + 1); 
+            break;
+          }
+        }
+      }
+    }
+
+    // make sure it's above water
+    highestY = Mathf.Max(highestY, Mathf.CeilToInt(SEA_LEVEL) + 1);
+    FlattenPortalArea(portalX, highestY, portalZ, portalWidth, portalDepth);
+
+    // Bottom bar
+    for (int x = portalX; x < portalX + portalWidth; x++)
+    {
+      int index = GetBlockIndex(x, highestY, portalZ);
+      blocks[index] = BlockType.Obsidian;
+    }
+
+    // Top bar
+    for (int x = portalX; x < portalX + portalWidth; x++)
+    {
+      int index = GetBlockIndex(x, highestY + portalHeight - 1, portalZ);
+      blocks[index] = BlockType.Obsidian;
+    }
+
+    // Left bar
+    for (int y = highestY + 1; y < highestY + portalHeight - 1; y++)
+    {
+      int index = GetBlockIndex(portalX, y, portalZ);
+      blocks[index] = BlockType.Obsidian;
+    }
+
+    // Right bar
+    for (int y = highestY + 1; y < highestY + portalHeight - 1; y++)
+    {
+      int index = GetBlockIndex(portalX + portalWidth - 1, y, portalZ);
+      blocks[index] = BlockType.Obsidian;
+    }
+
+    // Clear the inside of the portal
+    for (int x = portalX + 1; x < portalX + portalWidth - 1; x++)
+    {
+      for (int y = highestY + 1; y < highestY + portalHeight - 1; y++)
+      {
+        int index = GetBlockIndex(x, y, portalZ);
+        blocks[index] = BlockType.Portal;
+      }
+    }
+
+    if (meshDataByType.TryGetValue(BlockType.Portal, out MeshData portalMeshData))
+    {
+      CreateQuad(
+        new Vector3(portalX + 1, highestY + 1, portalZ + 0.5f),
+        new Vector3(portalX + portalWidth - 1, highestY + 1, portalZ + 0.5f),
+        new Vector3(portalX + portalWidth - 1, highestY + portalHeight - 1, portalZ + 0.5f),
+        new Vector3(portalX + 1, highestY + portalHeight - 1, portalZ + 0.5f),
+        portalMeshData
+      );
+    }
+  }
+
+  private void FlattenPortalArea(int startX, int targetY, int startZ, int width, int depth)
+  {
+    // Extend area
+    int extendedStartX = Mathf.Max(0, startX - 1);
+    int extendedStartZ = Mathf.Max(0, startZ - 1);
+    int extendedEndX = Mathf.Min(CHUNK_WIDTH, startX + width + 1);
+    int extendedEndZ = Mathf.Min(CHUNK_DEPTH, startZ + depth + 1);
+
+    // create foundation
+    for (int x = extendedStartX; x < extendedEndX; x++)
+    {
+      for (int z = extendedStartZ; z < extendedEndZ; z++)
+      {
+        // Build around the target height if needed
+        for (int y = targetY-1 ; y > targetY-3; y--)
+        {
+          int index = GetBlockIndex(x, y, z);
+
+          if (blocks[index] == BlockType.Empty || blocks[index] == BlockType.Water)
+            blocks[index] = BlockType.Stone;
+        }
+      }
+    }
   }
 
   private float[,] GenerateNoiseMap(float scale, float offsetX, float offsetZ)
@@ -300,7 +413,9 @@ public class Chunk : MonoBehaviour
         {
           BlockType blockType = GetBlock(x, y, z);
 
-          if (blockType == BlockType.Empty)
+          if (blockType == BlockType.Empty ||
+              blockType == BlockType.Water ||
+              blockType == BlockType.Portal)
             continue;
 
           if (!IsBlockVisible(x, y, z))
@@ -343,6 +458,12 @@ public class Chunk : MonoBehaviour
 
     if (meshDataByType.TryGetValue(BlockType.Snow, out MeshData snowData))
       snowData.Renderer.material = snowMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Obsidian, out MeshData obsidianData))
+      obsidianData.Renderer.material = obsidianMaterial;
+
+    if (meshDataByType.TryGetValue(BlockType.Portal, out MeshData portalData))
+      portalData.Renderer.material = portalMaterial;
 
     if (meshDataByType.TryGetValue(BlockType.Water, out MeshData waterData))
       waterData.Renderer.material = waterMaterial;
@@ -473,11 +594,6 @@ public class Chunk : MonoBehaviour
     mesh.RecalculateNormals();
   }
 
-  private int GetBlockIndex(int x, int y, int z)
-  {
-    return (x * CHUNK_HEIGHT * CHUNK_DEPTH) + (y * CHUNK_DEPTH) + z;
-  }
-
   private BlockType GetBlock(int x, int y, int z)
   {
     if (x < 0 || x >= CHUNK_WIDTH || y < 0 || y >= CHUNK_HEIGHT || z < 0 || z >= CHUNK_DEPTH)
@@ -486,11 +602,16 @@ public class Chunk : MonoBehaviour
     return blocks[GetBlockIndex(x, y, z)];
   }
 
+  private int GetBlockIndex(int x, int y, int z)
+  {
+    return (x * CHUNK_HEIGHT * CHUNK_DEPTH) + (y * CHUNK_DEPTH) + z;
+  }
+
   private bool IsEmpty(int x, int y, int z)
   {
     if (x < 0 || x >= CHUNK_WIDTH || y < 0 || y >= CHUNK_HEIGHT || z < 0 || z >= CHUNK_DEPTH)
       return true;
 
-    return GetBlock(x, y, z) == BlockType.Empty;
+    return GetBlock(x, y, z) == BlockType.Empty || GetBlock(x, y, z) == BlockType.Portal;
   }
 }

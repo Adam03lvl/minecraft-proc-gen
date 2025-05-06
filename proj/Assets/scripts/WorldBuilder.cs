@@ -75,7 +75,6 @@ public class WorldBuilder : MonoBehaviour
         {
           chunksToCreate.Enqueue(currentChunkPos);
         }
-
       }
     }
 
@@ -302,7 +301,6 @@ public class WorldBuilder : MonoBehaviour
   {
     if (loadedChunks.Contains(chunkCoordinates))
       return;
-
 
     GameObject chunkObject = Instantiate(chunkPrefab);
     chunkObject.name = $"Chunk_{chunkCoordinates.x}_{chunkCoordinates.y}";
