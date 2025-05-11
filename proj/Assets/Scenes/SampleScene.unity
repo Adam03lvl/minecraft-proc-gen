@@ -323,8 +323,8 @@ MonoBehaviour:
   chunkCoordRange:
     x: -1000
     y: 1000
-  renderDistance: 7
-  immediateRange: 1
+  renderDistance: 10
+  immediateRange: 2
   priorityThreshold: 3
   visibiltyThreshold: 0.3
 --- !u!4 &1788068800

@@ -1,0 +1,24 @@
+bedrock :
+  Path: C:\Users\Adam\Desktop\Games\unity\projects\Minecraft-repo\proj\Assets\materials\bedrock.png
+  link: https://www.deviantart.com/iryveni/art/Free-Stone-Texture-4096-1157454271
+  lisence: creative commons (listed as free download)
+
+dirt :
+  Path: C:\Users\Adam\Desktop\Games\unity\projects\Minecraft-repo\proj\Assets\materials\dirt.png
+  link: https://www.deviantart.com/fabooguy/art/Dirt-Ground-Texture-Tileable-2048x2048-441212191
+  lisence: creative commons https://creativecommons.org/licenses/by-sa/3.0/
+
+stone :
+  Path: C:\Users\Adam\Desktop\Games\unity\projects\Minecraft-repo\proj\Assets\materials\stone.png
+  link: https://www.deviantart.com/agf81/art/Stone-Texture-Seamless-197981741
+  lisence: creative commons https://creativecommons.org/licenses/by/3.0/
+
+grass :
+  Path: C:\Users\Adam\Desktop\Games\unity\projects\Minecraft-repo\proj\Assets\materials\grass.png
+  link: https://www.deviantart.com/fabooguy/art/Grass-Texture-Tileable-2048x2048-432223599
+  lisence: creative commons https://creativecommons.org/licenses/by-nd/3.0/
+
+snow :
+  Path: C:\Users\Adam\Desktop\Games\unity\projects\Minecraft-repo\proj\Assets\materials\snow.png
+  link: https://www.deviantart.com/fabooguy/art/Grass-Texture-Tileable-2048x2048-432223599
+  lisence: creative commons https://creativecommons.org/licenses/by/3.0/

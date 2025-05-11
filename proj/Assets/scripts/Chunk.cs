@@ -226,9 +226,9 @@ public class Chunk : MonoBehaviour
           }
 
           // Rest of surface: 50 - 100
-          if (rockyNoise[x, z] >= 0.7f)
+          if (rockyNoise[x, z] >= UnityEngine.Random.Range(.7f, 1f) )
             blocks[index] = BlockType.Stone;
-          else if (moistureNoise[x, z] >= 0.7f)
+          else if (moistureNoise[x, z] >= UnityEngine.Random.Range(.7f, 1f))
             blocks[index] = BlockType.Dirt;
           else
             blocks[index] = BlockType.Grass;
@@ -239,7 +239,7 @@ public class Chunk : MonoBehaviour
 
   private void GenerateTesselatedPlane(int xSquares, int zSquares)
   {
-    MeshData waterData =  meshDataByType[BlockType.Water];
+    MeshData waterData = meshDataByType[BlockType.Water];
     // Create vertices
     for (int z = 0; z <= zSquares; z++)
       for (int x = 0; x <= xSquares; x++) 
